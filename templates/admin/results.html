@@ -1,0 +1,1037 @@
+{% extends "base.html" %}
+
+{% block title %}Competition Results{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Header Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h2 mb-1 text-dark fw-light">
+                        <i data-feather="trophy" class="me-2 text-primary"></i>Competition Results
+                    </h1>
+                    <p class="text-muted mb-0 small">View and export competition rankings</p>
+                </div>
+                {% if results %}
+                <div class="btn-group shadow-sm">
+                    <a href="{{ url_for('admin.export_results_pdf', round_id=selected_round_id, division_id=selected_division_id) }}" 
+                       class="btn btn-light btn-sm border">
+                        <i data-feather="file-text" class="me-1" style="width: 16px; height: 16px;"></i>PDF
+                    </a>
+                    <a href="{{ url_for('admin.export_results_csv', round_id=selected_round_id, division_id=selected_division_id) }}" 
+                       class="btn btn-light btn-sm border">
+                        <i data-feather="download" class="me-1" style="width: 16px; height: 16px;"></i>CSV
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters Section -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body py-3">
+                    <form method="GET" class="row g-3 align-items-end">
+                        <div class="col-md-5">
+                            <label for="round_id" class="form-label text-muted small fw-medium">Round</label>
+                            <select class="form-select border-0 bg-light" id="round_id" name="round_id" onchange="this.form.submit()">
+                                <option value="">Select Round</option>
+                                {% for round in rounds %}
+                                <option value="{{ round.id }}" {% if selected_round_id == round.id %}selected{% endif %}>
+                                    Round {{ round.round_number }}: {{ round.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label for="division_id" class="form-label text-muted small fw-medium">Division</label>
+                            <select class="form-select border-0 bg-light" id="division_id" name="division_id" onchange="this.form.submit()">
+                                <option value="">All Divisions</option>
+                                {% for division in divisions %}
+                                <option value="{{ division.id }}" {% if selected_division_id == division.id %}selected{% endif %}>
+                                    {{ division.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary w-100 shadow-sm">
+                                <i data-feather="search" class="me-1" style="width: 16px; height: 16px;"></i>View
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Results Content -->
+    {% if overall_winners or division_rankings or category_division_rankings %}
+
+    <!-- Overall Winners - Separate Male/Female Podiums -->
+    {% if overall_winners %}
+    <div class="row mb-5">
+        <div class="col-12">
+            <div class="text-center mb-4">
+                <h3 class="fw-light text-dark mb-2">🏆 Overall Champions</h3>
+                <p class="text-muted small">
+                    Calculated using: 
+                    {% if scoring_method == 'average_score' %}
+                    Average Score Method
+                    {% elif scoring_method == 'average_rank' %}
+                    Average Rank Method
+                    {% elif scoring_method == 'total_score' %}
+                    Total Score Method
+                    {% else %}
+                    {{ scoring_method|title }} Method
+                    {% endif %}
+                </p>
+            </div>
+
+            {% set male_winners = [] %}
+            {% set female_winners = [] %}
+            
+            <!-- Separate contestants by gender more accurately -->
+            {% for winner in overall_winners %}
+                {% set div_name = winner.contestant.division.name.lower() %}
+                {% if 'male' in div_name and 'female' not in div_name %}
+                    {% set _ = male_winners.append(winner) %}
+                {% elif 'female' in div_name or 'women' in div_name %}
+                    {% set _ = female_winners.append(winner) %}
+                {% endif %}
+            {% endfor %}
+
+            <!-- Sort by total_score to ensure proper ranking -->
+            {% set male_winners = male_winners|sort(attribute='total_score', reverse=true) %}
+            {% set female_winners = female_winners|sort(attribute='total_score', reverse=true) %}
+
+            <!-- Male Champions Podium -->
+            {% if male_winners %}
+            <div class="gender-podium-section mb-5">
+                <div class="text-center mb-3">
+                    <h4 class="fw-light mb-1" style="color: #4a9eff;">👨 Top 3 Male Champions</h4>
+                </div>
+                <div class="podium-container male-podium">
+                    {% for winner in male_winners[:3] %}
+                    <div class="podium-place podium-{{ loop.index }} male-winner" data-rank="{{ loop.index }}">
+                        <div class="podium-card">
+                            <div class="podium-medal">
+                                {% if loop.index == 1 %}🥇
+                                {% elif loop.index == 2 %}🥈
+                                {% elif loop.index == 3 %}🥉
+                                {% endif %}
+                            </div>
+                            <div class="podium-rank">#{{ loop.index }}</div>
+                            <div class="podium-info">
+                                <h6 class="podium-number">{{ winner.contestant.division.name }} #{{ winner.contestant.number }}</h6>
+                                <h5 class="podium-name">{{ winner.contestant.name }}</h5>
+                                <div class="podium-score">{{ "%.1f"|format(winner.total_score) }} pts</div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                    
+                    <!-- Fill empty podium spots if less than 3 contestants -->
+                    {% for i in range(3 - male_winners|length) %}
+                    <div class="podium-place podium-{{ loop.index + male_winners|length }} male-winner empty-podium" data-rank="{{ loop.index + male_winners|length }}">
+                        <div class="podium-card empty">
+                            <div class="podium-medal">
+                                {% if loop.index + male_winners|length == 1 %}🥇
+                                {% elif loop.index + male_winners|length == 2 %}🥈
+                                {% elif loop.index + male_winners|length == 3 %}🥉
+                                {% endif %}
+                            </div>
+                            <div class="podium-rank">#{{ loop.index + male_winners|length }}</div>
+                            <div class="podium-info">
+                                <h6 class="podium-number">-</h6>
+                                <h5 class="podium-name">No Contestant</h5>
+                                <div class="podium-score">- pts</div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Female Champions Podium -->
+            {% if female_winners %}
+            <div class="gender-podium-section">
+                <div class="text-center mb-3">
+                    <h4 class="fw-light mb-1" style="color: #ff6b9d;">👩 Top 3 Female Champions</h4>
+                </div>
+                <div class="podium-container female-podium">
+                    {% for winner in female_winners[:3] %}
+                    <div class="podium-place podium-{{ loop.index }} female-winner" data-rank="{{ loop.index }}">
+                        <div class="podium-card">
+                            <div class="podium-medal">
+                                {% if loop.index == 1 %}🥇
+                                {% elif loop.index == 2 %}🥈
+                                {% elif loop.index == 3 %}🥉
+                                {% endif %}
+                            </div>
+                            <div class="podium-rank">#{{ loop.index }}</div>
+                            <div class="podium-info">
+                                <h6 class="podium-number">{{ winner.contestant.division.name }} #{{ winner.contestant.number }}</h6>
+                                <h5 class="podium-name">{{ winner.contestant.name }}</h5>
+                                <div class="podium-score">{{ "%.1f"|format(winner.total_score) }} pts</div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                    
+                    <!-- Fill empty podium spots if less than 3 contestants -->
+                    {% for i in range(3 - female_winners|length) %}
+                    <div class="podium-place podium-{{ loop.index + female_winners|length }} female-winner empty-podium" data-rank="{{ loop.index + female_winners|length }}">
+                        <div class="podium-card empty">
+                            <div class="podium-medal">
+                                {% if loop.index + female_winners|length == 1 %}🥇
+                                {% elif loop.index + female_winners|length == 2 %}🥈
+                                {% elif loop.index + female_winners|length == 3 %}🥉
+                                {% endif %}
+                            </div>
+                            <div class="podium-rank">#{{ loop.index + female_winners|length }}</div>
+                            <div class="podium-info">
+                                <h6 class="podium-number">-</h6>
+                                <h5 class="podium-name">No Contestant</h5>
+                                <div class="podium-score">- pts</div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Show message if no winners found -->
+            {% if not male_winners and not female_winners %}
+            <div class="text-center py-5">
+                <div class="empty-state-icon mb-3">
+                    <i data-feather="award" style="width: 48px; height: 48px; color: #8b949e;"></i>
+                </div>
+                <h5 class="text-muted">No overall winners available</h5>
+                <p class="text-muted small">Complete scoring for all categories to see overall champions</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Division Leaderboards -->
+    {% if division_rankings %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4 class="fw-light text-dark mb-3">📊 Division Leaderboards</h4>
+            <div class="row">
+                {% for div_id, div_data in division_rankings.items() %}
+                <div class="col-lg-6 mb-4">
+                    <div class="leaderboard-card">
+                        <div class="leaderboard-header">
+                            <h6 class="mb-0 fw-medium">{{ div_data.name }} Division</h6>
+                            <span class="badge bg-primary">{{ div_data.contestants|length }} contestants</span>
+                        </div>
+                        <div class="leaderboard-body">
+                            {% for contestant in div_data.contestants[:10] %}
+                            <div class="leaderboard-item rank-{{ contestant.division_rank }}">
+                                <div class="rank-indicator">
+                                    <span class="rank-number">{{ contestant.division_rank }}</span>
+                                </div>
+                                <div class="contestant-info">
+                                    <div class="contestant-name">{{ contestant.contestant.name }}</div>
+                                    <div class="contestant-number">#{{ contestant.contestant.number }}</div>
+                                </div>
+                                <div class="score-info">
+                                    <span class="score-value">{{ "%.1f"|format(contestant.total_score or 0) }}</span>
+                                    <span class="score-label">pts</span>
+                                </div>
+                            </div>
+                            {% endfor %}
+                            {% if div_data.contestants|length > 10 %}
+                            <div class="leaderboard-more">
+                                <small class="text-muted">+{{ div_data.contestants|length - 10 }} more contestants</small>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Category Winners -->
+    {% if category_winners %}
+    <div class="row mb-4">
+        <div class="col-12">
+            <h4 class="fw-light text-dark mb-3">🎯 Category Champions</h4>
+            <div class="row">
+                {% for category_name, winners in category_winners.items() %}
+                <div class="col-lg-6 mb-4">
+                    <div class="category-card">
+                        <div class="category-header">
+                            <h6 class="mb-0">{{ category_name }}</h6>
+                        </div>
+                        <div class="category-winners">
+                            {% if winners.male %}
+                            <div class="winner-item male-winner">
+                                <div class="winner-gender">👨 Male Champion</div>
+                                <div class="winner-details">
+                                    <div class="winner-name">{{ winners.male.participation.contestant.name }}</div>
+                                    <div class="winner-meta">
+                                        <span class="winner-number">#{{ winners.male.participation.contestant.number }}</span>
+                                        <span class="winner-score">{{ "%.1f"|format(winners.male.score) }} pts</span>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endif %}
+
+                            {% if winners.female %}
+                            <div class="winner-item female-winner">
+                                <div class="winner-gender">👩 Female Champion</div>
+                                <div class="winner-details">
+                                    <div class="winner-name">{{ winners.female.participation.contestant.name }}</div>
+                                    <div class="winner-meta">
+                                        <span class="winner-number">#{{ winners.female.participation.contestant.number }}</span>
+                                        <span class="winner-score">{{ "%.1f"|format(winners.female.score) }} pts</span>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Detailed Results Table -->
+    {% if results %}
+    <div class="row">
+        <div class="col-12">
+            <div class="results-table-card">
+                <div class="results-table-header">
+                    <h5 class="mb-0 fw-medium">
+                        Full Results - Round {{ results[0].round.round_number }}: {{ results[0].round.name }}
+                        {% if selected_division_id %}
+                        - {{ results[0].contestant.division.name }} Division
+                        {% endif %}
+                    </h5>
+                    <small class="text-muted">
+                        Scoring Method: 
+                        {% if scoring_method == 'average_score' %}
+                        Average Score
+                        {% elif scoring_method == 'average_rank' %}
+                        Average Rank
+                        {% elif scoring_method == 'total_score' %}
+                        Total Score
+                        {% else %}
+                        {{ scoring_method|title }}
+                        {% endif %}
+                    </small>
+                </div>
+                <div class="results-table-body">
+                    <div class="table-responsive">
+                        <table class="modern-table">
+                            <thead>
+                                <tr>
+                                    <th>Rank</th>
+                                    <th>Contestant</th>
+                                    <th>Name</th>
+                                    <th>Division</th>
+                                    <th>Score</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for result in results %}
+                                <tr class="table-row rank-{{ result.rank }}">
+                                    <td class="rank-cell">
+                                        <div class="rank-display">
+                                            {% if result.rank and result.rank <= 3 %}
+                                            <span class="medal-icon">
+                                                {% if result.rank == 1 %}🥇
+                                                {% elif result.rank == 2 %}🥈
+                                                {% elif result.rank == 3 %}🥉
+                                                {% endif %}
+                                            </span>
+                                            {% endif %}
+                                            <span class="rank-number">{{ result.rank or "—" }}</span>
+                                        </div>
+                                    </td>
+                                    <td class="contestant-cell">
+                                        <span class="contestant-id">{{ result.contestant.division.name }} #{{ result.contestant.number }}</span>
+                                    </td>
+                                    <td class="name-cell">
+                                        <span class="contestant-name">{{ result.contestant.name }}</span>
+                                    </td>
+                                    <td class="division-cell">
+                                        <span class="division-badge">{{ result.contestant.division.name }}</span>
+                                    </td>
+                                    <td class="score-cell">
+                                        <span class="score-value">{{ "%.1f"|format(result.total_score or 0) }}</span>
+                                    </td>
+                                    <td class="status-cell">
+                                        <span class="status-badge {{ 'status-advanced' if result.advanced_from_previous else 'status-eliminated' }}">
+                                            {{ 'Advanced' if result.advanced_from_previous else 'Eliminated' }}
+                                        </span>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% else %}
+    <!-- Empty State -->
+    <div class="row">
+        <div class="col-12">
+            <div class="empty-state">
+                <div class="empty-state-icon">
+                    <i data-feather="bar-chart-2" style="width: 64px; height: 64px;"></i>
+                </div>
+                <h4 class="empty-state-title">
+                    {% if selected_round_id %}
+                    No results available
+                    {% else %}
+                    Select a round to view results
+                    {% endif %}
+                </h4>
+                <p class="empty-state-description">
+                    {% if selected_round_id %}
+                    Results will appear here once the round is completed and scores are calculated.
+                    {% else %}
+                    Choose a round from the filter above to display competition results.
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<style>
+/* Dark Mode Base Styles */
+body {
+    background-color: #0a0f15 !important; /* Dark background */
+    color: #e1e5e9 !important; /* Light text */
+}
+
+.container-fluid {
+    padding-top: 20px;
+    padding-bottom: 20px;
+}
+
+.h2, h1, h3, h4, h5, h6, .fw-light, .fw-medium {
+    color: #e1e5e9 !important;
+}
+
+.text-muted {
+    color: #8b949e !important;
+}
+
+.text-primary {
+    color: #4a9eff !important;
+}
+
+.form-label {
+    color: #8b949e !important;
+}
+
+.form-select {
+    background-color: #1a1d21 !important;
+    border-color: #404651 !important;
+    color: #e1e5e9 !important;
+}
+
+.btn-primary {
+    background-color: #4a9eff !important;
+    border-color: #4a9eff !important;
+    color: white !important;
+}
+
+.btn-primary:hover {
+    background-color: #2d8aff !important;
+    border-color: #2d8aff !important;
+}
+
+.btn-light {
+    background-color: #1a1d21 !important;
+    border-color: #2d3139 !important;
+    color: #e1e5e9 !important;
+}
+
+.btn-light:hover {
+    background-color: #2d3139 !important;
+    border-color: #404651 !important;
+}
+
+/* Modern Minimalist Styles */
+.gender-podium-section {
+    margin-bottom: 40px;
+}
+
+.podium-container {
+    display: flex;
+    justify-content: center;
+    align-items: end;
+    gap: 20px;
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 40px 20px;
+}
+
+.podium-place {
+    text-align: center;
+    position: relative;
+}
+
+.podium-1 { order: 2; }
+.podium-2 { order: 1; }
+.podium-3 { order: 3; }
+
+.podium-card {
+    background: #1a1d21;
+    border-radius: 20px;
+    padding: 30px 20px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+    border: 2px solid #2d3139;
+    position: relative;
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+    min-width: 180px;
+}
+
+/* Enhanced contrast for day/night modes */
+.male-podium .podium-1 .podium-card {
+    background: linear-gradient(135deg, #ffd700 0%, #1a1d21 100%);
+    transform: scale(1.1);
+    border: 3px solid #ffd700;
+    box-shadow: 0 15px 60px rgba(255, 215, 0, 0.3), 0 0 30px rgba(255, 215, 0, 0.2);
+}
+
+.male-podium .podium-2 .podium-card {
+    background: linear-gradient(135deg, #c0c0c0 0%, #1a1d21 100%);
+    border: 3px solid #c0c0c0;
+    box-shadow: 0 10px 40px rgba(192, 192, 192, 0.3), 0 0 20px rgba(192, 192, 192, 0.15);
+}
+
+.male-podium .podium-3 .podium-card {
+    background: linear-gradient(135deg, #cd7f32 0%, #1a1d21 100%);
+    border: 3px solid #cd7f32;
+    box-shadow: 0 10px 40px rgba(205, 127, 50, 0.3), 0 0 20px rgba(205, 127, 50, 0.15);
+}
+
+.female-podium .podium-1 .podium-card {
+    background: linear-gradient(135deg, #ff6b9d 0%, #1a1d21 100%);
+    transform: scale(1.1);
+    border: 3px solid #ff6b9d;
+    box-shadow: 0 15px 60px rgba(255, 107, 157, 0.3), 0 0 30px rgba(255, 107, 157, 0.2);
+}
+
+.female-podium .podium-2 .podium-card {
+    background: linear-gradient(135deg, #ff9ec7 0%, #1a1d21 100%);
+    border: 3px solid #ff9ec7;
+    box-shadow: 0 10px 40px rgba(255, 158, 199, 0.3), 0 0 20px rgba(255, 158, 199, 0.15);
+}
+
+.female-podium .podium-3 .podium-card {
+    background: linear-gradient(135deg, #ffb3d4 0%, #1a1d21 100%);
+    border: 3px solid #ffb3d4;
+    box-shadow: 0 10px 40px rgba(255, 179, 212, 0.3), 0 0 20px rgba(255, 179, 212, 0.15);
+}
+
+.podium-card:hover {
+    transform: translateY(-8px) scale(1.03);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+}
+
+.podium-medal {
+    font-size: 2.5rem;
+    margin-bottom: 10px;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.3);
+}
+
+.podium-rank {
+    font-size: 1.2rem;
+    font-weight: 600;
+    color: #ffffff;
+    margin-bottom: 15px;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+}
+
+.podium-number {
+    font-size: 0.85rem;
+    color: #ffffff;
+    margin-bottom: 5px;
+    font-weight: 500;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+}
+
+.podium-name {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: #ffffff;
+    margin-bottom: 10px;
+    line-height: 1.3;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+}
+
+.podium-score {
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #ffffff;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+    background: rgba(255,255,255,0.1);
+    padding: 8px 12px;
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.2);
+}
+
+/* Leaderboard Cards */
+.leaderboard-card {
+    background: #1a1d21;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    border: 1px solid #2d3139;
+    transition: all 0.3s ease;
+}
+
+.leaderboard-card:hover {
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    transform: translateY(-2px);
+}
+
+.leaderboard-header {
+    background: #2d3139;
+    padding: 20px 24px;
+    border-bottom: 1px solid #404651;
+    display: flex;
+    justify-content: between;
+    align-items: center;
+}
+
+.leaderboard-body {
+    padding: 0;
+}
+
+.leaderboard-item {
+    display: flex;
+    align-items: center;
+    padding: 16px 24px;
+    border-bottom: 1px solid #2d3139;
+    transition: background-color 0.2s ease;
+}
+
+.leaderboard-item:hover {
+    background: #2d3139;
+}
+
+.leaderboard-item:last-child {
+    border-bottom: none;
+}
+
+.leaderboard-item.rank-1 {
+    background: linear-gradient(90deg, rgba(255,215,0,0.15), transparent);
+}
+
+.leaderboard-item.rank-2 {
+    background: linear-gradient(90deg, rgba(192,192,192,0.15), transparent);
+}
+
+.leaderboard-item.rank-3 {
+    background: linear-gradient(90deg, rgba(205,127,50,0.15), transparent);
+}
+
+.rank-indicator {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #2d3139;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 16px;
+    font-weight: 600;
+    color: #e1e5e9;
+    flex-shrink: 0;
+    border: 1px solid #404651;
+}
+
+.rank-1 .rank-indicator { background: #ffd700; color: #0a0b0d; border-color: #ffd700; }
+.rank-2 .rank-indicator { background: #c0c0c0; color: #0a0b0d; border-color: #c0c0c0; }
+.rank-3 .rank-indicator { background: #cd7f32; color: #0a0b0d; border-color: #cd7f32; }
+
+.contestant-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.contestant-name {
+    font-weight: 600;
+    color: #e1e5e9;
+    font-size: 0.95rem;
+    margin-bottom: 2px;
+}
+
+.contestant-number {
+    font-size: 0.8rem;
+    color: #8b949e;
+    font-weight: 500;
+}
+
+.score-info {
+    text-align: right;
+    flex-shrink: 0;
+}
+
+.score-value {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #4a9eff;
+    display: block;
+}
+
+.score-label {
+    font-size: 0.75rem;
+    color: #8b949e;
+    font-weight: 500;
+}
+
+.leaderboard-more {
+    padding: 12px 24px;
+    text-align: center;
+    background: #2d3139;
+    color: #8b949e;
+}
+
+/* Category Cards */
+.category-card {
+    background: #1a1d21;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    border: 1px solid #2d3139;
+}
+
+.category-header {
+    background: linear-gradient(135deg, #4a9eff, #2d8aff);
+    color: white;
+    padding: 20px 24px;
+}
+
+.category-winners {
+    padding: 0;
+}
+
+.winner-item {
+    padding: 20px 24px;
+    border-bottom: 1px solid #2d3139;
+}
+
+.winner-item:last-child {
+    border-bottom: none;
+}
+
+.winner-gender {
+    font-size: 0.85rem;
+    color: #8b949e;
+    font-weight: 500;
+    margin-bottom: 8px;
+}
+
+.winner-name {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: #e1e5e9;
+    margin-bottom: 5px;
+}
+
+.winner-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.winner-number {
+    font-size: 0.85rem;
+    color: #8b949e;
+    font-weight: 500;
+}
+
+.winner-score {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #4a9eff;
+    background: rgba(74, 158, 255, 0.15);
+    padding: 4px 8px;
+    border-radius: 12px;
+}
+
+/* Results Table */
+.results-table-card {
+    background: #1a1d21;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    border: 1px solid #2d3139;
+}
+
+.results-table-header {
+    background: #2d3139;
+    padding: 24px;
+    border-bottom: 1px solid #404651;
+}
+
+.results-table-body {
+    padding: 0;
+}
+
+.modern-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.modern-table th {
+    background: #2d3139;
+    padding: 16px 20px;
+    text-align: left;
+    font-weight: 600;
+    color: #e1e5e9;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 2px solid #404651;
+}
+
+.modern-table td {
+    padding: 16px 20px;
+    border-bottom: 1px solid #2d3139;
+    vertical-align: middle;
+    color: #e1e5e9;
+}
+
+.table-row:hover {
+    background: #2d3139;
+}
+
+.table-row.rank-1 {
+    background: linear-gradient(90deg, rgba(255,215,0,0.12), transparent);
+}
+
+.table-row.rank-2 {
+    background: linear-gradient(90deg, rgba(192,192,192,0.12), transparent);
+}
+
+.table-row.rank-3 {
+    background: linear-gradient(90deg, rgba(205,127,50,0.12), transparent);
+}
+
+.rank-display {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.medal-icon {
+    font-size: 1.2rem;
+}
+
+.rank-number {
+    font-weight: 600;
+    color: #e1e5e9;
+    font-size: 1.1rem;
+}
+
+.contestant-id {
+    font-weight: 600;
+    color: #4a9eff;
+    font-size: 0.9rem;
+}
+
+.contestant-name {
+    font-weight: 500;
+    color: #e1e5e9;
+}
+
+.division-badge {
+    background: #2d3139;
+    color: #e1e5e9;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.score-value {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #4a9eff;
+}
+
+.status-badge {
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.status-advanced {
+    background: rgba(74, 158, 255, 0.15);
+    color: #4a9eff;
+}
+
+.status-eliminated {
+    background: rgba(255, 153, 169, 0.15);
+    color: #ff4560;
+}
+
+/* Empty State */
+.empty-state {
+    text-align: center;
+    padding: 80px 20px;
+    background: #1a1d21;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    border: 1px solid #2d3139;
+}
+
+.empty-state-icon {
+    margin-bottom: 24px;
+    color: #8b949e;
+}
+
+.empty-state-title {
+    font-weight: 300;
+    color: #e1e5e9;
+    margin-bottom: 16px;
+}
+
+.empty-state-description {
+    color: #8b949e;
+    max-width: 400px;
+    margin: 0 auto;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+    .gender-podium-section {
+        margin-bottom: 30px;
+    }
+
+    .podium-container {
+        flex-direction: column;
+        align-items: center;
+        gap: 20px;
+        padding: 20px;
+    }
+
+    .podium-place {
+        order: unset !important;
+        width: 100%;
+        max-width: 280px;
+    }
+
+    .male-podium .podium-1 .podium-card,
+    .female-podium .podium-1 .podium-card {
+        transform: none;
+    }
+
+    .leaderboard-item {
+        padding: 12px 16px;
+    }
+
+    .modern-table th,
+    .modern-table td {
+        padding: 12px 16px;
+    }
+
+    .category-header,
+    .leaderboard-header,
+    .results-table-header {
+        padding: 16px 20px;
+    }
+}
+
+/* Empty Podium Styles */
+.empty-podium .podium-card {
+    background: #2d3139 !important;
+    border: 2px dashed #404651 !important;
+    box-shadow: none !important;
+    opacity: 0.6;
+}
+
+.empty-podium .podium-medal {
+    opacity: 0.4;
+}
+
+.empty-podium .podium-rank,
+.empty-podium .podium-name,
+.empty-podium .podium-number,
+.empty-podium .podium-score {
+    color: #8b949e !important;
+    text-shadow: none !important;
+}
+
+.empty-podium .podium-score {
+    background: rgba(139, 148, 158, 0.1) !important;
+    border: 1px solid rgba(139, 148, 158, 0.2) !important;
+}
+
+/* Animation for loading states */
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.podium-place,
+.leaderboard-card,
+.category-card,
+.results-table-card {
+    animation: fadeInUp 0.6s ease-out;
+}
+
+.podium-1 { animation-delay: 0.2s; }
+.podium-2 { animation-delay: 0.1s; }
+.podium-3 { animation-delay: 0.3s; }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Auto-submit form when selections change
+    const selects = document.querySelectorAll('select[onchange="this.form.submit()"]');
+    selects.forEach(select => {
+        select.addEventListener('change', function() {
+            this.form.submit();
+        });
+    });
+
+    // Add loading animation to cards
+    const cards = document.querySelectorAll('.podium-place, .leaderboard-card, .category-card');
+    cards.forEach((card, index) => {
+        card.style.animationDelay = `${index * 0.1}s`;
+    });
+});
+</script>
+{% endblock %}
